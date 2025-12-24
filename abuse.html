@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>X Scraper Viewer</title>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+
+  <body>
+    <header class="topbar">
+      <div class="brand">
+        <div class="logo">X</div>
+        <div>
+          <div class="title">X Scraper Viewer</div>
+          <div class="subtitle">Browse JSONL/JSON scraped tweets & replies</div>
+        </div>
+      </div>
+
+      <div class="actions">
+        <select id="fileSelect" class="control"></select>
+        <button id="reloadBtn" class="btn">Reload</button>
+        <button id="downloadBtn" class="btn secondary">Download CSV</button>
+      </div>
+    </header>
+
+    <main class="container">
+      <section class="panel">
+        <div class="panelRow">
+          <input
+            id="searchInput"
+            class="control grow"
+            placeholder="Search text / username / id..."
+          />
+          <select id="sourceFilter" class="control">
+            <option value="ALL">All Sources</option>
+            <option value="reply">Replies</option>
+            <option value="mention">Mentions</option>
+            <option value="search">Keyword Search</option>
+            <option value="tweet">Tweets</option>
+          </select>
+          <select id="sortBy" class="control">
+            <option value="created_at_desc">Sort: Newest</option>
+            <option value="created_at_asc">Sort: Oldest</option>
+            <option value="likes_desc">Sort: Likes ↓</option>
+            <option value="replies_desc">Sort: Replies ↓</option>
+          </select>
+        </div>
+
+        <div class="stats" id="stats"></div>
+
+        <div class="tableWrap">
+          <table class="table" id="dataTable">
+            <thead>
+              <tr>
+                <th>Time</th>
+                <th>Author</th>
+                <th>Text</th>
+                <th>Likes</th>
+                <th>Replies</th>
+                <th>Retweets</th>
+                <th>Quote</th>
+                <th>Tweet ID</th>
+              </tr>
+            </thead>
+            <tbody id="tbody"></tbody>
+          </table>
+        </div>
+
+        <div class="pager">
+          <button id="prevBtn" class="btn secondary">Prev</button>
+          <div id="pageInfo" class="pageInfo"></div>
+          <button id="nextBtn" class="btn secondary">Next</button>
+        </div>
+      </section>
+    </main>
+
+    <footer class="footer">
+      Tip: Run a local server (see below) so the browser can fetch files from
+      <code>/data</code>.
+    </footer>
+
+    <script src="./app.js"></script>
+  </body>
+</html>

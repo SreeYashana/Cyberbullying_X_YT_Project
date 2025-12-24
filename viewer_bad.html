@@ -1,0 +1,491 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>X Bad Tweet Viewer</title>
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/papaparse@5.4.1/papaparse.min.js"></script>
+    <style>
+      :root {
+        color-scheme: dark;
+      }
+      body {
+        background: #0b0f17;
+      }
+      .card {
+        background: #121827;
+        border: 1px solid #1f2937;
+      }
+      .btn {
+        padding: 0.6rem 0.9rem;
+        border-radius: 0.6rem;
+        border: 1px solid #334155;
+        background: #0f1624;
+      }
+      .btn:hover {
+        background: #111a2b;
+      }
+      .input {
+        background: #0f1624;
+        border: 1px solid #334155;
+        border-radius: 0.6rem;
+        padding: 0.55rem 0.75rem;
+      }
+      .table-wrap {
+        overflow: auto;
+      }
+      table {
+        width: 100%;
+        border-collapse: collapse;
+      }
+      th,
+      td {
+        border-bottom: 1px solid #1f2937;
+        padding: 0.6rem 0.75rem;
+        font-size: 0.92rem;
+      }
+      th {
+        position: sticky;
+        top: 0;
+        background: #0f1624;
+        z-index: 1;
+      }
+      tr:hover td {
+        background: rgba(255, 255, 255, 0.02);
+      }
+      .pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.5rem;
+        padding: 0.35rem 0.7rem;
+        border-radius: 999px;
+        font-size: 0.85rem;
+        border: 1px solid #334155;
+      }
+      .good {
+        background: rgba(34, 197, 94, 0.12);
+        border-color: rgba(34, 197, 94, 0.35);
+      }
+      .bad {
+        background: rgba(239, 68, 68, 0.12);
+        border-color: rgba(239, 68, 68, 0.35);
+      }
+      .warn {
+        background: rgba(245, 158, 11, 0.12);
+        border-color: rgba(245, 158, 11, 0.35);
+      }
+    </style>
+  </head>
+
+  <body class="text-slate-200">
+    <header class="max-w-7xl mx-auto px-4 py-6">
+      <h1 class="text-2xl font-semibold">X Bad Tweet Viewer</h1>
+      <p class="text-slate-400 mt-1">
+        Loads <code>data/&lt;username&gt;_tweets.csv</code> and shows ONLY
+        harmful tweets (keyword OR mBERT).
+      </p>
+    </header>
+
+    <main class="max-w-7xl mx-auto px-4 space-y-6 pb-16">
+      <!-- Controls -->
+      <section class="card rounded-2xl p-4 space-y-3">
+        <div class="flex flex-col md:flex-row md:items-end gap-3">
+          <div>
+            <label class="block text-sm text-slate-400 mb-1"
+              >Username OR X link</label
+            >
+            <input
+              id="username"
+              class="input"
+              placeholder="catturd2 or https://x.com/catturd2"
+              value="catturd2"
+            />
+          </div>
+
+          <div>
+            <label class="block text-sm text-slate-400 mb-1"
+              >Detection mode</label
+            >
+            <select id="mode" class="input min-w-[240px]">
+              <option value="keywords">Keywords (fast)</option>
+              <option value="model">mBERT API (accurate)</option>
+            </select>
+          </div>
+
+          <div class="flex gap-3">
+            <button id="loadBtn" class="btn">Load & Filter</button>
+            <button id="clearBtn" class="btn">Clear</button>
+          </div>
+
+          <div class="ml-auto flex items-center gap-2">
+            <input id="q" class="input" placeholder="Filter inside table…" />
+            <select id="pageSize" class="input">
+              <option>25</option>
+              <option selected>50</option>
+              <option>100</option>
+              <option>200</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="grid md:grid-cols-2 gap-3">
+          <div>
+            <label class="block text-sm text-slate-400 mb-1"
+              >Bad words list (comma separated)</label
+            >
+            <textarea id="badWords" class="input w-full" rows="3">
+fuck,shit,asshole,bitch,damn,idiot,moron,kill,die,stupid,hate</textarea
+            >
+            <div class="text-xs text-slate-400 mt-1">
+              Used only in Keywords mode.
+            </div>
+          </div>
+
+          <div>
+            <label class="block text-sm text-slate-400 mb-1"
+              >mBERT API URL</label
+            >
+            <input
+              id="apiUrl"
+              class="input w-full"
+              value="http://127.0.0.1:8000"
+            />
+            <div class="text-xs text-slate-400 mt-1">
+              Used only in Model mode. Start:
+              <code>uvicorn predict_api:app --reload</code>
+            </div>
+          </div>
+        </div>
+
+        <div id="status" class="mt-2"></div>
+      </section>
+
+      <!-- Results -->
+      <section class="card rounded-2xl p-4">
+        <div class="flex items-center justify-between mb-2">
+          <h2 class="text-lg font-semibold">Filtered Tweets</h2>
+          <div class="text-sm text-slate-400" id="meta">—</div>
+        </div>
+        <div class="table-wrap"><table id="tbl"></table></div>
+        <div class="text-sm mt-3" id="pager"></div>
+      </section>
+    </main>
+
+    <script>
+      const $ = (s) => document.querySelector(s);
+      const fmt = (n) => new Intl.NumberFormat().format(n);
+
+      function setStatus(type, msg) {
+        const cls =
+          type === "good"
+            ? "pill good"
+            : type === "bad"
+            ? "pill bad"
+            : "pill warn";
+        $("#status").innerHTML = `<span class="${cls}">${msg}</span>`;
+      }
+
+      function escapeHtml(v) {
+        return v === null || v === undefined
+          ? ""
+          : String(v).replace(
+              /[&<>"']/g,
+              (s) =>
+                ({
+                  "&": "&amp;",
+                  "<": "&lt;",
+                  ">": "&gt;",
+                  '"': "&quot;",
+                  "'": "&#039;",
+                }[s])
+            );
+      }
+
+      function normalizeUsername(input) {
+        const v = (input || "").trim();
+        if (!v) return "";
+        // allow paste URL: https://x.com/catturd2
+        try {
+          if (v.startsWith("http")) {
+            const u = new URL(v);
+            const parts = u.pathname.split("/").filter(Boolean);
+            return parts[0] || "";
+          }
+        } catch {}
+        return v.replace("@", "").trim();
+      }
+
+      async function fetchText(url) {
+        try {
+          const res = await fetch(url, { cache: "no-store" });
+          if (!res.ok) return null;
+          return await res.text();
+        } catch {
+          return null;
+        }
+      }
+
+      async function loadCSV(path) {
+        const csv = await fetchText(path);
+        if (!csv) return null;
+        const parsed = Papa.parse(csv, { header: true, skipEmptyLines: true });
+        return parsed.data;
+      }
+
+      function getTextField(row) {
+        // common fields from your scrapers
+        return row.text || row.full_text || row.content || "";
+      }
+
+      function buildBadWordRegex(words) {
+        const clean = words
+          .map((w) => w.trim().toLowerCase())
+          .filter(Boolean)
+          .map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+        if (!clean.length) return null;
+        return new RegExp("\\b(" + clean.join("|") + ")\\b", "i");
+      }
+
+      async function classifyByModel(texts, apiBase) {
+        const base = apiBase.replace(/\/$/, "");
+        const res = await fetch(`${base}/predict_batch`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ texts }),
+        });
+        if (!res.ok) throw new Error("API error. Is backend running?");
+        return await res.json(); // {labels, meanings}
+      }
+
+      function pagerUI(page, pages, cb) {
+        const mk = (n, lbl = n) =>
+          `<button class="btn mx-0.5" ${
+            n === page ? "disabled" : ""
+          } data-n="${n}">${lbl}</button>`;
+        let html = `${mk(Math.max(1, page - 1), "Prev")}`;
+        const win = 3;
+        const start = Math.max(1, page - win);
+        const end = Math.min(pages, page + win);
+        for (let n = start; n <= end; n++) html += mk(n);
+        html += `${mk(Math.min(pages, page + 1), "Next")}`;
+        const wrap = document.createElement("div");
+        wrap.innerHTML = html;
+        wrap
+          .querySelectorAll("[data-n]")
+          .forEach((b) => b.addEventListener("click", () => cb(+b.dataset.n)));
+        return wrap.innerHTML;
+      }
+
+      function renderTable(rows, { pageSize, query, page = 1 }) {
+        const lc = (query || "").trim().toLowerCase();
+        const filtered = lc
+          ? rows.filter((r) =>
+              Object.values(r).some((v) =>
+                (v ?? "").toString().toLowerCase().includes(lc)
+              )
+            )
+          : rows;
+
+        const cols = [
+          "created_at",
+          "author_username",
+          "text",
+          "meaning",
+          "tweet_id",
+          "like_count",
+          "reply_count",
+          "retweet_count",
+          "quote_count",
+        ].filter((c) => filtered[0] && c in filtered[0]);
+
+        const pages = Math.max(1, Math.ceil(filtered.length / pageSize));
+        page = Math.min(page, pages);
+
+        const slice = filtered.slice(
+          (page - 1) * pageSize,
+          (page - 1) * pageSize + pageSize
+        );
+
+        $("#tbl").innerHTML = `
+      <thead><tr>${cols
+        .map((c) => `<th class="text-left">${c}</th>`)
+        .join("")}</tr></thead>
+      <tbody>
+        ${slice
+          .map(
+            (r) =>
+              `<tr>${cols
+                .map((c) => `<td>${escapeHtml(r[c])}</td>`)
+                .join("")}</tr>`
+          )
+          .join("")}
+      </tbody>
+    `;
+
+        $("#meta").textContent = `${fmt(filtered.length)} rows${
+          filtered.length !== rows.length
+            ? ` (filtered from ${fmt(rows.length)})`
+            : ""
+        }`;
+
+        $("#pager").innerHTML = pagerUI(page, pages, (n) =>
+          renderTable(rows, { pageSize, query, page: n })
+        );
+      }
+
+      async function loadAndFilter() {
+        const raw = $("#username").value;
+        const user = normalizeUsername(raw);
+
+        if (!user) {
+          setStatus("warn", "Enter a username");
+          return;
+        }
+
+        setStatus("warn", `Loading data/${user}_tweets.csv ...`);
+        const rows = await loadCSV(`data/${user}_tweets.csv`);
+        if (!rows || !rows.length) {
+          setStatus(
+            "warn",
+            `No tweets found. Make sure data/${user}_tweets.csv exists.`
+          );
+          $("#tbl").innerHTML = "";
+          $("#meta").textContent = "—";
+          $("#pager").innerHTML = "";
+          return;
+        }
+
+        const mode = $("#mode").value;
+        const pageSize = +$("#pageSize").value;
+        const query = $("#q").value || "";
+
+        // Normalize fields
+        const cleaned = rows
+          .map((r) => ({
+            tweet_id: r.tweet_id || r.id || "",
+            author_username: r.author_username || r.username || user,
+            created_at: r.created_at || "",
+            text: getTextField(r),
+            like_count:
+              r.like_count ||
+              r["metrics.like_count"] ||
+              r["public_metrics.like_count"] ||
+              "",
+            reply_count:
+              r.reply_count ||
+              r["metrics.reply_count"] ||
+              r["public_metrics.reply_count"] ||
+              "",
+            retweet_count:
+              r.retweet_count ||
+              r["metrics.retweet_count"] ||
+              r["public_metrics.retweet_count"] ||
+              "",
+            quote_count:
+              r.quote_count ||
+              r["metrics.quote_count"] ||
+              r["public_metrics.quote_count"] ||
+              "",
+          }))
+          .filter((x) => x.text && x.text.trim());
+
+        if (mode === "keywords") {
+          const words = ($("#badWords").value || "").split(",");
+          const rx = buildBadWordRegex(words);
+          const bad = rx ? cleaned.filter((r) => rx.test(r.text)) : [];
+          bad.forEach((r) => (r.meaning = "harmful (keyword)"));
+
+          if (!bad.length) {
+            setStatus("good", `✅ @${user} is GOOD (no bad-word tweets found)`);
+          } else {
+            setStatus(
+              "bad",
+              `⚠️ @${user} has ${bad.length} harmful tweets (keyword filter)`
+            );
+          }
+
+          renderTable(bad, { pageSize, query, page: 1 });
+          return;
+        }
+
+        // MODEL MODE
+        const api = $("#apiUrl").value.trim();
+        setStatus(
+          "warn",
+          `Classifying ${cleaned.length} tweets via mBERT API...`
+        );
+
+        try {
+          const texts = cleaned.map((r) => r.text);
+          const out = await classifyByModel(texts, api); // {labels, meanings}
+          const labeled = cleaned.map((r, i) => ({
+            ...r,
+            label: out.labels?.[i],
+            meaning: out.meanings?.[i],
+          }));
+
+          const bad = labeled.filter((r) => r.label === 1);
+          if (!bad.length) {
+            setStatus(
+              "good",
+              `✅ @${user} is GOOD (model found no harmful tweets)`
+            );
+          } else {
+            setStatus(
+              "bad",
+              `⚠️ @${user} has ${bad.length} harmful tweets (mBERT)`
+            );
+          }
+
+          renderTable(bad, { pageSize, query, page: 1 });
+        } catch (e) {
+          setStatus(
+            "warn",
+            `Model mode failed: ${e.message}. Start backend on 127.0.0.1:8000`
+          );
+          $("#tbl").innerHTML = "";
+          $("#meta").textContent = "—";
+          $("#pager").innerHTML = "";
+        }
+      }
+
+      $("#loadBtn").addEventListener("click", loadAndFilter);
+      $("#clearBtn").addEventListener("click", () => {
+        $("#q").value = "";
+        $("#tbl").innerHTML = "";
+        $("#meta").textContent = "—";
+        $("#pager").innerHTML = "";
+        setStatus("warn", "Cleared");
+      });
+
+      $("#q").addEventListener("input", () => {
+        // re-run filtering quickly (no reload needed)
+        // simplest: click Load & Filter again if you want to reapply search
+      });
+
+      // Auto run once
+      loadAndFilter();
+    </script>
+    <input id="username" value="catturd2" />
+    <select id="mode">
+      <option value="keywords">Keywords</option>
+    </select>
+
+    <textarea id="badwords">
+fuck,shit,asshole,bitch,damn,idiot,moron,kill,die,stupid,hate
+</textarea
+    >
+
+    <button onclick="loadAndFilter()">Load & Filter</button>
+    <button onclick="clearAll()">Clear</button>
+
+    <p id="status"></p>
+
+    <table>
+      <tbody id="results"></tbody>
+    </table>
+
+    <script src="viewer_bad.js"></script>
+  </body>
+</html>

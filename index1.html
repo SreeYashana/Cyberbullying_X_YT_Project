@@ -1,0 +1,691 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>X Scraper Viewer — Bad Words Filter</title>
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/papaparse@5.4.1/papaparse.min.js"></script>
+    <style>
+      :root {
+        color-scheme: dark;
+      }
+      body {
+        background: #0b0f17;
+      }
+      .card {
+        background: #121827;
+        border: 1px solid #1f2937;
+      }
+      .badge {
+        background: #1f2937;
+        border: 1px solid #2b3546;
+      }
+      .table-wrap {
+        overflow: auto;
+      }
+      table {
+        width: 100%;
+        border-collapse: collapse;
+      }
+      th,
+      td {
+        border-bottom: 1px solid #1f2937;
+        padding: 0.6rem 0.75rem;
+        font-size: 0.92rem;
+        vertical-align: top;
+      }
+      th {
+        position: sticky;
+        top: 0;
+        background: #0f1624;
+        z-index: 1;
+      }
+      tr:hover td {
+        background: rgba(255, 255, 255, 0.02);
+      }
+      .btn {
+        padding: 0.6rem 0.9rem;
+        border-radius: 0.6rem;
+        border: 1px solid #334155;
+        background: #0f1624;
+      }
+      .btn:hover {
+        background: #111a2b;
+      }
+      .input {
+        background: #0f1624;
+        border: 1px solid #334155;
+        border-radius: 0.6rem;
+        padding: 0.55rem 0.75rem;
+      }
+      .srch {
+        width: 260px;
+      }
+      mark {
+        background: #f59e0b33;
+        border: 1px solid #f59e0b55;
+        border-radius: 0.25rem;
+        padding: 0 0.15rem;
+      }
+      .small {
+        font-size: 0.8rem;
+        color: #9aa5b1;
+      }
+    </style>
+  </head>
+  <body class="text-slate-200">
+    <header class="max-w-7xl mx-auto px-4 py-6">
+      <h1 class="text-2xl font-semibold">X Scraper Viewer</h1>
+      <p class="text-slate-400 mt-1">
+        Shows <b>only</b> rows whose <code>text</code> contains any of the bad
+        words below. Files are read from <code>data/</code>.
+      </p>
+    </header>
+
+    <main class="max-w-7xl mx-auto px-4 space-y-6 pb-16">
+      <!-- Controls -->
+      <section class="card rounded-2xl p-4">
+        <div class="grid md:grid-cols-2 gap-4">
+          <div class="flex flex-col gap-3">
+            <div>
+              <label class="block text-sm text-slate-400 mb-1"
+                >Username (no @)</label
+              >
+              <input
+                id="username"
+                class="input w-full"
+                placeholder="e.g. elonmusk"
+                value="elonmusk"
+              />
+            </div>
+
+            <div class="flex gap-2 flex-wrap">
+              <button id="loadBtn" class="btn">Load User Files</button>
+              <button id="scanSearchBtn" class="btn">Scan Search Files</button>
+              <button id="downloadBtn" class="btn">
+                Download filtered CSV
+              </button>
+            </div>
+
+            <div class="flex items-center gap-2">
+              <input
+                id="q"
+                class="input srch"
+                placeholder="Extra filter (search in any column)…"
+              />
+              <select id="pageSize" class="input">
+                <option>25</option>
+                <option selected>50</option>
+                <option>100</option>
+                <option>200</option>
+              </select>
+            </div>
+
+            <div>
+              <label class="block text-sm text-slate-400 mb-1"
+                >Search dataset</label
+              >
+              <select id="searchSelect" class="input min-w-[240px]">
+                <option value="">(auto-detect search_*.csv)</option>
+              </select>
+            </div>
+          </div>
+
+          <div>
+            <label class="block text-sm text-slate-400 mb-1"
+              >Bad words (comma or newline separated)</label
+            >
+            <textarea
+              id="badwords"
+              class="input w-full h-36"
+              placeholder="idiot, stupid, hate, ..."
+            >
+idiot
+stupid
+hate
+dumb
+fool
+racist
+abuse
+</textarea
+            >
+            <div class="mt-2 flex flex-wrap items-center gap-3">
+              <label class="small flex items-center gap-2"
+                ><input
+                  type="checkbox"
+                  id="wholeWord"
+                  class="accent-slate-300"
+                />
+                whole word</label
+              >
+              <label class="small flex items-center gap-2"
+                ><input
+                  type="checkbox"
+                  id="caseSensitive"
+                  class="accent-slate-300"
+                />
+                case sensitive</label
+              >
+              <span id="bwCount" class="small"></span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Profile -->
+      <section class="card rounded-2xl p-4">
+        <div class="flex items-center justify-between mb-3">
+          <h2 class="text-lg font-semibold">Profile</h2>
+          <div class="text-xs text-slate-400" id="profileMeta"></div>
+        </div>
+        <div id="profileCard" class="grid md:grid-cols-2 gap-3"></div>
+      </section>
+
+      <!-- Tabs -->
+      <section class="card rounded-2xl p-0">
+        <div class="flex gap-1 p-2 border-b border-slate-800">
+          <button class="tab btn" data-target="#tweets">Tweets</button>
+          <button class="tab btn" data-target="#mentions">Mentions</button>
+          <button class="tab btn" data-target="#comments">Comments</button>
+          <button class="tab btn" data-target="#searchData">Search</button>
+        </div>
+
+        <div class="p-3 space-y-6">
+          <div id="tweets" class="view">
+            <div class="flex items-center justify-between mb-2">
+              <div class="text-sm text-slate-400" id="tweetsMeta"></div>
+              <div id="tweetsPager" class="text-sm"></div>
+            </div>
+            <div class="table-wrap"><table id="tweetsTable"></table></div>
+          </div>
+
+          <div id="mentions" class="view hidden">
+            <div class="flex items-center justify-between mb-2">
+              <div class="text-sm text-slate-400" id="mentionsMeta"></div>
+              <div id="mentionsPager" class="text-sm"></div>
+            </div>
+            <div class="table-wrap"><table id="mentionsTable"></table></div>
+          </div>
+
+          <div id="comments" class="view hidden">
+            <div class="flex items-center justify-between mb-2">
+              <div class="text-sm text-slate-400" id="commentsMeta"></div>
+              <div id="commentsPager" class="text-sm"></div>
+            </div>
+            <div class="table-wrap"><table id="commentsTable"></table></div>
+          </div>
+
+          <div id="searchData" class="view hidden">
+            <div class="flex items-center justify-between mb-2">
+              <div class="text-sm text-slate-400" id="searchMeta"></div>
+              <div id="searchPager" class="text-sm"></div>
+            </div>
+            <div class="table-wrap"><table id="searchTable"></table></div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <script>
+      const $ = (s) => document.querySelector(s);
+      const $$ = (s) => Array.from(document.querySelectorAll(s));
+      const fmt = (n) => new Intl.NumberFormat().format(n);
+
+      // ---------- load helpers ----------
+      function splitJSONL(text) {
+        return text
+          .trim()
+          .split(/\r?\n/)
+          .filter(Boolean)
+          .map((line) => {
+            try {
+              return JSON.parse(line);
+            } catch {
+              return null;
+            }
+          })
+          .filter(Boolean);
+      }
+      async function fetchMaybe(url, type = "text") {
+        try {
+          const res = await fetch(url, { cache: "no-store" });
+          if (!res.ok) return null;
+          return type === "text" ? await res.text() : await res.arrayBuffer();
+        } catch {
+          return null;
+        }
+      }
+      async function loadCSV(path) {
+        const csv = await fetchMaybe(path, "text");
+        if (!csv) return null;
+        const parsed = Papa.parse(csv, {
+          header: true,
+          dynamicTyping: false,
+          skipEmptyLines: true,
+        });
+        return parsed.data;
+      }
+      async function tryLoad(pathCSV, pathJSONL) {
+        let rows = await loadCSV(pathCSV);
+        if (rows && rows.length) return rows;
+        const jl = await fetchMaybe(pathJSONL, "text");
+        if (!jl) return null;
+        const lines = splitJSONL(jl);
+        return lines.map((r) => {
+          const pm = r.metrics || r.public_metrics;
+          if (pm && typeof pm === "object") {
+            for (const k in pm) r[`metrics.${k}`] = pm[k];
+          }
+          return r;
+        });
+      }
+
+      function escapeHtml(v) {
+        return v === null || v === undefined
+          ? ""
+          : String(v).replace(
+              /[&<>"']/g,
+              (s) =>
+                ({
+                  "&": "&amp;",
+                  "<": "&lt;",
+                  ">": "&gt;",
+                  '"': "&quot;",
+                  "'": "&#039;",
+                }[s])
+            );
+      }
+
+      // ---------- bad words parsing & matching ----------
+      let state = {
+        username: "elonmusk",
+        pageSize: 50,
+        q: "",
+        searchFiles: [],
+        badWords: [],
+        wholeWord: false,
+        caseSensitive: false,
+        cache: { tweets: [], mentions: [], comments: [], search: [] },
+      };
+
+      function parseBadWords() {
+        const raw = $("#badwords").value || "";
+        const list = raw
+          .split(/[\n,]/g)
+          .map((s) => s.trim())
+          .filter(Boolean);
+        const dedup = [];
+        const seen = new Set();
+        for (const w of list) {
+          const key = w.toLowerCase();
+          if (!seen.has(key)) {
+            seen.add(key);
+            dedup.push(w);
+          }
+        }
+        state.badWords = dedup;
+        $("#bwCount").textContent = `${dedup.length} bad word${
+          dedup.length === 1 ? "" : "s"
+        }`;
+      }
+
+      function makeRegex() {
+        if (!state.badWords.length) return null;
+        const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+        const parts = state.badWords.map(esc);
+        const body = parts.join("|");
+        const boundary = state.wholeWord ? "\\b" : "";
+        return new RegExp(
+          `${boundary}(${body})${boundary}`,
+          state.caseSensitive ? "g" : "gi"
+        );
+      }
+
+      function highlightBadWords(text, rx) {
+        if (!text) return "";
+        if (!rx) return escapeHtml(text);
+        return escapeHtml(text).replace(rx, (m) => `<mark>${m}</mark>`);
+      }
+
+      function filterRows(rows) {
+        const rx = makeRegex();
+        if (!rx) return [];
+        return rows.filter((r) => {
+          const t = (r.text ?? "").toString();
+          return rx.test(t);
+        });
+      }
+
+      // ---------- table render w/ pagination & filter ----------
+      function pagerUI(page, pages, cb) {
+        const mk = (n, lbl = n) =>
+          `<button class="btn mx-0.5" ${
+            n === page ? "disabled" : ""
+          } data-n="${n}">${lbl}</button>`;
+        let html = `${mk(Math.max(1, page - 1), "Prev")}`;
+        const window = 3;
+        const start = Math.max(1, page - window);
+        const end = Math.min(pages, page + window);
+        for (let n = start; n <= end; n++) html += mk(n);
+        html += `${mk(Math.min(pages, page + 1), "Next")}`;
+        const wrap = document.createElement("div");
+        wrap.id = "pager";
+        wrap.innerHTML = html;
+        wrap
+          .querySelectorAll("[data-n]")
+          .forEach((b) => b.addEventListener("click", () => cb(+b.dataset.n)));
+        return wrap.innerHTML;
+      }
+
+      function renderTable(
+        elTable,
+        rows,
+        { pageSize = 50, query = "", pagerEl, metaEl, page = 1 }
+      ) {
+        // apply extra free-text filter on already filtered (bad-words) rows
+        const lc = query.trim().toLowerCase();
+        const filtered = lc
+          ? rows.filter((r) =>
+              Object.values(r).some((v) =>
+                (v ?? "").toString().toLowerCase().includes(lc)
+              )
+            )
+          : rows;
+
+        const cols = Object.keys(filtered[0] ?? {});
+        const pages = Math.max(1, Math.ceil(filtered.length / pageSize));
+        page = Math.min(page, pages);
+
+        const rx = makeRegex();
+
+        function draw() {
+          const slice = filtered.slice(
+            (page - 1) * pageSize,
+            (page - 1) * pageSize + pageSize
+          );
+          // special rendering for the 'text' column to highlight matches
+          const head = `<thead><tr>${cols
+            .map((c) => `<th class="text-left">${c}</th>`)
+            .join("")}</tr></thead>`;
+          const body = `<tbody>${slice
+            .map(
+              (r) =>
+                `<tr>${cols
+                  .map((c) => {
+                    if (c === "text")
+                      return `<td>${highlightBadWords(r[c], rx)}</td>`;
+                    return `<td>${escapeHtml(r[c])}</td>`;
+                  })
+                  .join("")}</tr>`
+            )
+            .join("")}</tbody>`;
+          elTable.innerHTML = head + body;
+
+          if (metaEl) metaEl.textContent = `${fmt(filtered.length)} rows`;
+          if (pagerEl)
+            pagerEl.innerHTML = pagerUI(page, pages, (n) => {
+              page = n;
+              draw();
+            });
+        }
+        draw();
+        return { filteredCount: filtered.length, pageCount: pages };
+      }
+
+      // ---------- loaders ----------
+      async function loadUserBundle() {
+        const u = $("#username").value.trim();
+        if (!u) return;
+        state.username = u;
+
+        // profile
+        const profile = await tryLoad(
+          `data/${u}_profile.csv`,
+          `data/${u}_profile.jsonl`
+        );
+        $("#profileCard").innerHTML =
+          profile && profile[0]
+            ? profileCard(profile[0])
+            : `<div class="text-slate-400 text-sm">No profile file found for <code>${u}</code>.</div>`;
+        $("#profileMeta").textContent = profile ? "1 record" : "—";
+
+        // tweets
+        state.cache.tweets = await (tryLoad(
+          `data/${u}_tweets.csv`,
+          `data/${u}_tweets.jsonl`
+        ) || []);
+        drawTweets();
+
+        // mentions
+        state.cache.mentions = await (tryLoad(
+          `data/${u}_mentions.csv`,
+          `data/${u}_mentions.jsonl`
+        ) || []);
+        drawMentions();
+
+        // comments: prefer _comments.*, fallback _replies.*
+        let comments = await tryLoad(
+          `data/${u}_comments.csv`,
+          `data/${u}_comments.jsonl`
+        );
+        if (!comments)
+          comments = await tryLoad(
+            `data/${u}_replies.csv`,
+            `data/${u}_replies.jsonl`
+          );
+        state.cache.comments = comments || [];
+        drawComments();
+      }
+
+      function profileCard(p) {
+        const fields = [
+          ["Name", p.name],
+          ["Username", p.username],
+          ["ID", p.id],
+          ["Created", p.created_at],
+          ["Verified", p.verified],
+          ["Followers", p.followers_count],
+          ["Following", p.following_count],
+          ["Tweet Count", p.tweet_count],
+          ["Listed", p.listed_count],
+          ["Location", p.location],
+          ["Description", p.description],
+        ];
+        return fields
+          .map(
+            ([k, v]) => `
+        <div class="badge rounded-xl p-3">
+          <div class="text-xs text-slate-400">${k}</div>
+          <div class="mt-0.5">${escapeHtml(v)}</div>
+        </div>`
+          )
+          .join("");
+      }
+
+      async function scanSearchFiles() {
+        // heuristic probing for common names; adjust as needed
+        const guesses = [
+          "search_query.csv",
+          "search_abusive.csv",
+          "search_abusive_search.csv",
+        ];
+        const terms = [
+          "abuse",
+          "toxic",
+          "hate",
+          "idiot",
+          "stupid",
+          "racist",
+          "bully",
+          "insult",
+          "spam",
+          "elonmusk",
+          "selena",
+          "mahesh",
+        ];
+        terms.forEach((t) => guesses.push(`search_${t}.csv`));
+
+        const found = [];
+        for (const g of guesses) {
+          const ok = await fetchMaybe(`data/${g}`, "text");
+          if (ok) found.push(g);
+        }
+        state.searchFiles = found;
+        const sel = $("#searchSelect");
+        sel.innerHTML = found.length
+          ? `<option value="">(choose)</option>` +
+            found.map((f) => `<option value="${f}">${f}</option>`).join("")
+          : `<option value="">(no search CSV detected)</option>`;
+      }
+
+      async function loadSearchFile() {
+        const sel = $("#searchSelect").value;
+        if (!sel) return;
+        const rows = await (loadCSV(`data/${sel}`) || []);
+        state.cache.search = rows;
+        drawSearch();
+      }
+
+      // ---------- draw helpers (apply bad-words filter per tab) ----------
+      function drawTweets() {
+        parseBadWords();
+        const rows = filterRows(state.cache.tweets);
+        renderTable($("#tweetsTable"), rows, {
+          pageSize: +$("#pageSize").value,
+          query: $("#q").value,
+          pagerEl: $("#tweetsPager"),
+          metaEl: $("#tweetsMeta"),
+        });
+      }
+      function drawMentions() {
+        parseBadWords();
+        const rows = filterRows(state.cache.mentions);
+        renderTable($("#mentionsTable"), rows, {
+          pageSize: +$("#pageSize").value,
+          query: $("#q").value,
+          pagerEl: $("#mentionsPager"),
+          metaEl: $("#mentionsMeta"),
+        });
+      }
+      function drawComments() {
+        parseBadWords();
+        const rows = filterRows(state.cache.comments);
+        renderTable($("#commentsTable"), rows, {
+          pageSize: +$("#pageSize").value,
+          query: $("#q").value,
+          pagerEl: $("#commentsPager"),
+          metaEl: $("#commentsMeta"),
+        });
+      }
+      function drawSearch() {
+        parseBadWords();
+        const rows = filterRows(state.cache.search);
+        renderTable($("#searchTable"), rows, {
+          pageSize: +$("#pageSize").value,
+          query: $("#q").value,
+          pagerEl: $("#searchPager"),
+          metaEl: $("#searchMeta"),
+        });
+      }
+
+      // ---------- CSV download of filtered rows from current tab ----------
+      function tableToCSV(rows) {
+        if (!rows.length) return "";
+        const cols = Object.keys(rows[0]);
+        const esc = (s) => `"${String(s ?? "").replace(/"/g, '""')}"`;
+        const lines = [cols.map(esc).join(",")].concat(
+          rows.map((r) => cols.map((c) => esc(r[c])).join(","))
+        );
+        return lines.join("\r\n");
+      }
+      function download(name, text) {
+        const a = document.createElement("a");
+        a.href = URL.createObjectURL(
+          new Blob([text], { type: "text/csv;charset=utf-8;" })
+        );
+        a.download = name;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+      }
+      function getActiveTabRows() {
+        const id = ["#tweets", "#mentions", "#comments", "#searchData"].find(
+          (sel) => !document.querySelector(sel).classList.contains("hidden")
+        );
+        parseBadWords();
+        if (id === "#tweets") return filterRows(state.cache.tweets);
+        if (id === "#mentions") return filterRows(state.cache.mentions);
+        if (id === "#comments") return filterRows(state.cache.comments);
+        return filterRows(state.cache.search);
+      }
+
+      // ---------- events ----------
+      $("#loadBtn").addEventListener("click", loadUserBundle);
+      $("#scanSearchBtn").addEventListener("click", scanSearchFiles);
+      $("#searchSelect").addEventListener("change", loadSearchFile);
+
+      $("#pageSize").addEventListener("change", () => {
+        drawTweets();
+        drawMentions();
+        drawComments();
+        drawSearch();
+      });
+      $("#q").addEventListener("input", () => {
+        drawTweets();
+        drawMentions();
+        drawComments();
+        drawSearch();
+      });
+      $("#badwords").addEventListener("input", () => {
+        drawTweets();
+        drawMentions();
+        drawComments();
+        drawSearch();
+      });
+      $("#wholeWord").addEventListener("change", (e) => {
+        state.wholeWord = e.target.checked;
+        drawTweets();
+        drawMentions();
+        drawComments();
+        drawSearch();
+      });
+      $("#caseSensitive").addEventListener("change", (e) => {
+        state.caseSensitive = e.target.checked;
+        drawTweets();
+        drawMentions();
+        drawComments();
+        drawSearch();
+      });
+
+      $("#downloadBtn").addEventListener("click", () => {
+        const rows = getActiveTabRows();
+        const csv = tableToCSV(rows);
+        const uname = $("#username").value.trim() || "user";
+        download(`${uname}_filtered.csv`, csv);
+      });
+
+      $$(".tab").forEach((b) =>
+        b.addEventListener("click", () => {
+          const target = b.dataset.target;
+          $$(".view").forEach((v) => v.classList.add("hidden"));
+          document.querySelector(target).classList.remove("hidden");
+          $$(".tab").forEach((x) =>
+            x.classList.remove("ring-1", "ring-slate-500")
+          );
+          b.classList.add("ring-1", "ring-slate-500");
+          // redraw current tab (keeps pagination/meta in sync)
+          drawTweets();
+          drawMentions();
+          drawComments();
+          drawSearch();
+        })
+      );
+      $$(".tab")[0].click(); // default tab
+
+      // initial load
+      loadUserBundle();
+      scanSearchFiles();
+    </script>
+  </body>
+</html>
